@@ -595,6 +595,8 @@ export async function sendAllLanguages({
     lang.translation ??= {};
     lang.translation.sent = accepted;
     lang.translation.status = accepted === urls.length ? 'created' : 'error';
+    // Accepted files are already in the job; retrying would duplicate them in a new job.
+    if (accepted > 0 && accepted < urls.length) lang.translation.submissionFailed = true;
   });
 
   await saveState({ options });
@@ -858,9 +860,11 @@ async function resolvePendingCancels({
  *  A lang with a pending cancel (`translation.cancelPending`) is resolved
  *  from its cancel process (`translation.cancelProcessUid`): COMPLETED
  *  becomes `'cancelled'`, FAILED reverts to normal tracking, anything else
- *  stays pending and its file progress is ignored. A lang already at
- *  `'complete'` or `'cancelled'` is left untouched. If no lang needs file
- *  progress, skips the file status calls entirely.
+ *  stays pending and its file progress is ignored. A lang with
+ *  `translation.submissionFailed` is skipped, since its job holds only some
+ *  of the urls. A lang already at `'complete'` or `'cancelled'` is left
+ *  untouched. If no lang needs file progress, skips the file status calls
+ *  entirely.
  * @param {Object[]} params.urls - The urls in the project.
  * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks;
  *  `sendMessage` surfaces an error if no job has been created yet, or if
@@ -885,11 +889,13 @@ export async function getStatusAll({
   // as translated forever once done, so without this guard every
   // subsequent status check would revert 'complete' back to 'translated'
   // (triggering a re-save) or 'cancelled' back to 'translated'.
+  // A partial submission stays failed: progress only covers its accepted files.
   const resolved = await resolvePendingCancels({
     org, site, env, endpoint, projectId, jobUid: jobUid.value, langs, sendMessage,
   });
   const isActive = (l) => !TERMINAL_STATUSES.includes(l.translation.status)
-    && !l.translation.cancelPending;
+    && !l.translation.cancelPending
+    && !l.translation.submissionFailed;
   const activeLangs = langs.filter(isActive);
   if (!activeLangs.length) {
     if (resolved) await saveState();
