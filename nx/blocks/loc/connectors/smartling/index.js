@@ -594,6 +594,8 @@ export async function sendAllLanguages({
     lang.translation ??= {};
     lang.translation.sent = accepted;
     lang.translation.status = accepted === urls.length ? 'created' : 'error';
+    // Accepted files are already in the job; retrying would duplicate them in a new job.
+    if (accepted > 0 && accepted < urls.length) lang.translation.submissionFailed = true;
   });
 
   await saveState({ options });
@@ -743,7 +745,8 @@ async function fetchJobProgress({
  * @param {string} params.site - The DA site.
  * @param {Object} params.service - The service configuration (`jobUid`).
  * @param {Object[]} params.langs - Mutated with `translation.status` and
- *  `translation.translated`.
+ *  `translation.translated`. Langs with `translation.submissionFailed` are
+ *  skipped, since their job holds only some of the urls.
  * @param {Object[]} params.urls - The project urls.
  * @param {Object} params.actions - `{ saveState, sendMessage }` callbacks.
  * @returns {Promise<void>}
@@ -766,7 +769,9 @@ export async function getStatusAll({
   // translated forever once done, so without this guard every subsequent
   // status check would revert 'complete' back to 'translated' (triggering
   // a re-save) or 'cancelled' back to 'translated' (undoing the cancel).
-  const activeLangs = langs.filter((l) => !['complete', 'cancelled'].includes(l.translation.status));
+  // A partial submission stays failed: progress only covers its accepted files.
+  const activeLangs = langs.filter((l) => !l.translation.submissionFailed
+    && !['complete', 'cancelled'].includes(l.translation.status));
   if (!activeLangs.length) return;
 
   const progressByLocale = await fetchJobProgress({

@@ -196,6 +196,7 @@ class NxLocOptions extends LitElement {
    * `serviceOptions` export (see `ServiceOption` in `./utils/utils.js`), so values like a
    * GlobalLink `projectId` can be picked from a live-fetched list instead of hand-typed
    * into the config sheet. A no-op for connectors that don't export `serviceOptions`.
+   * Options with `type: 'text' | 'textarea'` and no `fetch` render as free-text fields.
    * A full load runs on start and when the Environment changes. A partial load (`keys`)
    * runs when a service option changes, and refetches only the options that depend on it.
    * Options load in `dependsOn` order, so dependents are fetched with the seeded values.
@@ -210,11 +211,17 @@ class NxLocOptions extends LitElement {
 
     const serviceName = this._siteConfig.service.name?.toLowerCase().replaceAll(' ', '-');
     const env = this._siteOptions['translation.service.all.env'];
-    const envConfig = this._siteConfig.service.envs[env];
-    if (!serviceName || !envConfig) {
+    if (!serviceName) {
       this._serviceOptions = undefined;
       return;
     }
+    // A service may have no per-env config of its own (e.g. Lilt, which has a single
+    // fixed upstream and resolves its key server-side) - default to an empty object
+    // rather than bailing, so its static `serviceOptions` can still render. Set on
+    // `envs` directly (not a local default) so option values seeded below persist back
+    // into `_siteConfig` for saving.
+    this._siteConfig.service.envs[env] ??= {};
+    const envConfig = this._siteConfig.service.envs[env];
 
     const partial = !!(keys && this._serviceOptions);
     let connector;
@@ -242,7 +249,9 @@ class NxLocOptions extends LitElement {
     const { org, site } = this.project;
     const { name } = this._siteConfig.service;
     const buildService = () => ({ name, ...envConfig, org, site, env });
-    const resolved = {};
+    const resolved = Object.fromEntries(
+      targets.filter((option) => !option.fetch).map(({ key }) => [key, []]),
+    );
 
     /**
      * Fetches one stage of options and seeds each unset or stale value to its first choice
@@ -259,10 +268,15 @@ class NxLocOptions extends LitElement {
       stage.forEach((option, n) => {
         const { items, incomplete } = normalizeFetchResult(results[n]);
         const value = envConfig[option.key];
-        const known = items.some((item) => item.value === value);
-        const keepSaved = incomplete && value && !known;
+        const lower = String(value ?? '').toLowerCase();
+        const match = items.find((item) => String(item.value).toLowerCase() === lower);
+        const keepSaved = incomplete && value && !match;
         resolved[option.key] = keepSaved ? [{ value, label: value }, ...items] : items;
-        if (known || keepSaved || !items.length) return;
+        if (match) {
+          envConfig[option.key] = match.value;
+          return;
+        }
+        if (keepSaved || !items.length) return;
         envConfig[option.key] = items[0].value;
         clearDependents({ options: this._serviceOptions, envConfig, key: option.key });
       });
@@ -278,7 +292,7 @@ class NxLocOptions extends LitElement {
     try {
       loaded = partial || await connector.connect(buildService());
       if (isStale()) return;
-      if (loaded) await loadStages(orderStages(targets));
+      if (loaded) await loadStages(orderStages(targets.filter((option) => option.fetch)));
       if (isStale()) return;
     } catch {
       if (isStale()) return;
@@ -390,6 +404,22 @@ class NxLocOptions extends LitElement {
         <div class="nx-loc-fieldgroup">
           <p>${option.label}</p>
           <sl-select disabled><option>Not applicable</option></sl-select>
+        </div>`;
+    }
+
+    if (option.type === 'textarea') {
+      return html`
+        <div class="nx-loc-fieldgroup">
+          <p>${option.label}</p>
+          <sl-textarea data-key="${option.key}" value="${value || ''}" placeholder="${option.placeholder || ''}" @change=${this.handleChangeServiceOption}></sl-textarea>
+        </div>`;
+    }
+
+    if (option.type === 'text') {
+      return html`
+        <div class="nx-loc-fieldgroup">
+          <p>${option.label}</p>
+          <sl-input data-key="${option.key}" value="${value || ''}" placeholder="${option.placeholder || ''}" @change=${this.handleChangeServiceOption}></sl-input>
         </div>`;
     }
 
