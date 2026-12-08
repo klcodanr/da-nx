@@ -239,6 +239,23 @@ describe('findFragments', () => {
     expect(clock.t).to.be.at.least(60000);
   });
 
+  it('Says the site is busy when a scan starts during a pause', async () => {
+    const clock = { t: 0 };
+    const limit = createLimiter({
+      rate: 5,
+      now: () => clock.t,
+      wait: async (ms) => { clock.t += ms; },
+    });
+    limit.pause(30000);
+    window.fetch = async () => new Response(mockHtml(), { status: 200 });
+    let paused = false;
+    const onPause = () => { paused = true; };
+
+    const { failed } = await findFragments([{ path: '/page1' }], 'org', 'site', { limit, onPause });
+    expect(failed).to.deep.equal([]);
+    expect(paused).to.equal(true);
+  });
+
   it('Stops reading and reports no unread pages when the scan is cancelled', async () => {
     const controller = new AbortController();
     const limit = createLimiter();

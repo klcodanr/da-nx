@@ -138,6 +138,20 @@ describe('withRetry', () => {
     expect(pauses).to.deep.equal([60000]);
   });
 
+  it('reports a pause the call has to wait for, also when another call started it', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const pauses = [];
+    limit.pause(30000);
+    const resp = await withRetry(async () => new Response('ok'), {
+      limit,
+      onPause: (ms) => pauses.push(ms),
+    });
+    expect(resp.status).to.equal(200);
+    expect(pauses).to.deep.equal([30000]);
+    expect(clock.t).to.equal(30000);
+  });
+
   it('treats a TypeError as a rate limit and waits 60 s before trying again', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
