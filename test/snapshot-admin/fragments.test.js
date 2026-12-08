@@ -186,6 +186,7 @@ describe('findFragments', () => {
     expect(result).to.have.length(1);
     expect(result[0].path).to.equal('/fragments/header');
   });
+
   it('Reads page sources through the DA admin on a Helix 6 site', async () => {
     const urls = [];
     window.fetch = async (url) => {
@@ -236,5 +237,25 @@ describe('findFragments', () => {
     expect(fragments.map((f) => f.path)).to.deep.equal(['/fragments/header']);
     expect(failed).to.deep.equal([]);
     expect(clock.t).to.be.at.least(60000);
+  });
+
+  it('Stops reading and reports no unread pages when the scan is cancelled', async () => {
+    const controller = new AbortController();
+    const limit = createLimiter();
+    limit.pause(60000);
+    let reads = 0;
+    window.fetch = async () => {
+      reads += 1;
+      return new Response(mockHtml([]), { status: 200 });
+    };
+
+    const scan = findFragments([{ path: '/page1' }, { path: '/page2' }], 'org', 'site', {
+      limit, signal: controller.signal,
+    });
+    controller.abort();
+    const { fragments, failed } = await scan;
+    expect(reads).to.equal(0);
+    expect(fragments).to.deep.equal([]);
+    expect(failed).to.deep.equal([]);
   });
 });

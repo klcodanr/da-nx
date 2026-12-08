@@ -946,6 +946,50 @@ describe('NxSnapshot', () => {
       expect(warning).to.include('1 page');
     });
 
+    it('Asks before requesting review with unread pages', async () => {
+      const el = await createElement();
+      el._unreadPages = ['/page1'];
+      const reviews = [];
+      el.executeReview = async (state) => { reviews.push(state); };
+      await el.handleReview('request');
+      expect(reviews).to.deep.equal([]);
+      expect(el._message.heading).to.equal('Fragments may be missing');
+      expect(el._message.actions.map((a) => a.value)).to.deep.equal(['cancel', 'unread-request']);
+      await el.handleDialog({ detail: 'unread-request' });
+      expect(reviews).to.deep.equal(['request']);
+    });
+
+    it('Asks before publishing with unread pages, then shows the publish confirm', async () => {
+      const el = await createElement();
+      el._unreadPages = ['/page1'];
+      await el.handleReview('approve');
+      expect(el._message.heading).to.equal('Fragments may be missing');
+      await el.handleDialog({ detail: 'unread-approve' });
+      expect(el._message.heading).to.equal('Approve & Publish Snapshot');
+    });
+
+    it('Keeps a cancelled scan closed when it finishes', async () => {
+      let finish;
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      setupFetchMock(originalFetch, {
+        '/page1.html': () => new Promise((resolve) => {
+          finish = resolve;
+          start();
+        }),
+      });
+      const el = await createElement({ basics: { name: 'test-snapshot', org: 'org', site: 'site' } });
+      el._manifest = { resources: [{ path: '/page1' }], metadata: {} };
+      const scan = el.openFindFragments();
+      await started;
+      await el.handleFragmentDialog({ detail: 'cancel' });
+      finish(new Response('', { status: 500 }));
+      await Promise.race([scan, new Promise((resolve) => { setTimeout(resolve, 500); })]);
+      expect(el._fragmentDetails === undefined).to.equal(true);
+      expect(el._findingFragments).to.equal(false);
+      expect(el._unreadPages).to.equal(undefined);
+    });
+
     it('Scans again when asked to try again', async () => {
       const el = await createElement();
       let scans = 0;

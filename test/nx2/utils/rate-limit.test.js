@@ -3,12 +3,9 @@ import { createLimiter, withRetry, getSiteLimiter } from '../../../nx2/utils/rat
 import { HLX_ADMIN } from '../../../nx2/utils/utils.js';
 
 function fakeClock() {
-  const clock = { t: 0, waits: [] };
+  const clock = { t: 0 };
   clock.now = () => clock.t;
-  clock.wait = async (ms) => {
-    clock.waits.push(ms);
-    clock.t += ms;
-  };
+  clock.wait = async (ms) => { clock.t += ms; };
   return clock;
 }
 
@@ -72,6 +69,38 @@ describe('createLimiter', () => {
     expect(error?.name).to.equal('AbortError');
     expect(ran).to.equal(false);
   });
+
+  it('settles at once when the signal aborts during a pause', async () => {
+    const controller = new AbortController();
+    const limit = createLimiter();
+    limit.pause(5000);
+    const start = Date.now();
+    setTimeout(() => controller.abort(), 20);
+    let error;
+    try {
+      await limit(async () => {}, { signal: controller.signal });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('AbortError');
+    expect(Date.now() - start).to.be.below(1000);
+  });
+
+  it('settles at once when the signal aborts while waiting for a slot', async () => {
+    const controller = new AbortController();
+    const limit = createLimiter({ rate: 1000, maxInFlight: 1 });
+    let finish;
+    const busy = limit(() => new Promise((resolve) => { finish = resolve; }));
+    let ran = false;
+    const waiting = limit(async () => { ran = true; }, { signal: controller.signal })
+      .catch((e) => e.name);
+    controller.abort();
+    expect(await waiting).to.equal('AbortError');
+    finish();
+    await busy;
+    await limit(async () => {});
+    expect(ran).to.equal(false);
+  });
 });
 
 describe('withRetry', () => {
@@ -115,6 +144,7 @@ describe('withRetry', () => {
     }, { limit, retries: 2 });
     expect(resp.status).to.equal(429);
     expect(calls).to.equal(3);
+    expect(limit.pausedFor()).to.equal(60000);
   });
 
   it('throws the last TypeError once the retries are used up', async () => {
@@ -133,6 +163,7 @@ describe('withRetry', () => {
     expect(error?.name).to.equal('TypeError');
     expect(calls).to.equal(3);
     expect(clock.t).to.be.at.least(120000);
+    expect(limit.pausedFor()).to.equal(60000);
   });
 
   it('returns other errors at once', async () => {
