@@ -38,12 +38,12 @@ function toPathname(href) {
   }
 }
 
-export async function findFragments(resources, org, site, { limit, onPause } = {}) {
+export async function findFragments(resources, org, site, { limit, onPause, signal } = {}) {
   const siteLimit = limit ?? await getSiteLimiter({ org, site });
   // Via the DA admin, a Helix 6 read costs one counted request and its 429 is readable.
   const read = (path) => {
     const task = () => daFetch({ url: `${DA_ADMIN}/source/${org}/${site}${appendHtmlUnlessExtension(path)}` });
-    return siteLimit ? withRetry(task, { limit: siteLimit, onPause }) : task();
+    return siteLimit ? withRetry(task, { limit: siteLimit, onPause, signal }) : task();
   };
   const existingPaths = new Set(resources.map((res) => res.path));
   const visited = new Set();
@@ -52,26 +52,27 @@ export async function findFragments(resources, org, site, { limit, onPause } = {
 
   const queue = [...resources];
 
-  while (queue.length > 0) {
+  while (queue.length > 0 && !signal?.aborted) {
     const batch = queue.splice(0, 10);
 
     const results = await Promise.all(batch.map(async (res) => {
       const { path } = res;
-      if (visited.has(path)) return { hrefs: [] };
+      if (visited.has(path)) return {};
       visited.add(path);
 
       try {
         const resp = await read(path);
-        if (resp.status === 404) return { hrefs: [] };
-        if (!resp.ok) return { hrefs: [], unread: path };
+        if (resp.status === 404) return {};
+        if (!resp.ok) return { unread: path };
         const text = await resp.text();
         return { hrefs: getFragmentUrls(text) };
-      } catch {
-        return { hrefs: [], unread: path };
+      } catch (e) {
+        return e?.name === 'AbortError' ? {} : { unread: path };
       }
     }));
 
-    for (const { hrefs, unread } of results) {
+    if (signal?.aborted) break;
+    for (const { hrefs = [], unread } of results) {
       if (unread) failed.push(unread);
       for (const href of hrefs) {
         const pathname = toPathname(href);
