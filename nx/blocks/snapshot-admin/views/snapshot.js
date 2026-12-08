@@ -50,6 +50,7 @@ const ICONS = {
 };
 
 const pages = (count) => `${count} page${count === 1 ? '' : 's'}`;
+const them = (count) => (count === 1 ? 'it' : 'them');
 
 const SYNC_TIP = 'Sync from main content';
 const PROMOTE_TIP = 'Promote to main content';
@@ -344,7 +345,7 @@ class NxSnapshot extends LitElement {
     if (unread && !unreadConfirmed && ['request', 'approve'].includes(state)) {
       this._message = {
         heading: 'Fragments may be missing',
-        message: html`Couldn't read ${pages(unread)} while finding fragments, so fragments linked from ${unread === 1 ? 'it' : 'them'} may not be in this snapshot.<br/><br/>Find Fragments again, or continue anyway?`,
+        message: html`Couldn't read ${pages(unread)} while finding fragments, so fragments linked from ${them(unread)} may not be in this snapshot.<br/><br/>Find Fragments again, or continue anyway?`,
         open: true,
         actions: [
           { label: 'Cancel', value: 'cancel', variant: 'primary' },
@@ -483,7 +484,6 @@ class NxSnapshot extends LitElement {
     this._findingFragments = true;
     this._scanPaused = false;
     this._discoveredFragments = [];
-    this._unreadPages = undefined;
     this.updateFragmentDialog();
 
     const { org, site } = this.basics;
@@ -508,7 +508,7 @@ class NxSnapshot extends LitElement {
 
   renderUnreadPages(unread) {
     return html`
-      <p class="nx-fragment-unread">Couldn't read ${pages(unread.length)}, so fragments linked from ${unread.length === 1 ? 'it' : 'them'} may be missing:</p>
+      <p class="nx-fragment-unread">Couldn't read ${pages(unread.length)}, so fragments linked from ${them(unread.length)} may be missing:</p>
       <ul class="nx-fragment-list">${unread.map((path) => html`<li>${path}</li>`)}</ul>`;
   }
 
@@ -521,7 +521,7 @@ class NxSnapshot extends LitElement {
     let message;
     if (loading) {
       message = html`<p class="nx-fragment-loading">Scanning for fragments...</p>
-        ${this._scanPaused ? html`<p class="nx-fragment-loading">The site is busy, so the scan takes longer.</p>` : nothing}`;
+        ${this._scanPaused ? html`<p class="nx-fragment-loading">Site busy, the scan takes longer.</p>` : nothing}`;
     } else if (fragments.length > 0 || unread.length > 0) {
       message = html`
         ${unread.length ? this.renderUnreadPages(unread) : nothing}

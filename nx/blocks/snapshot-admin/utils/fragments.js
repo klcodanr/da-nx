@@ -52,7 +52,7 @@ export async function findFragments(resources, org, site, { limit, onPause, sign
 
   const queue = [...resources];
 
-  while (queue.length > 0 && !signal?.aborted) {
+  while (queue.length > 0) {
     const batch = queue.splice(0, 10);
 
     const results = await Promise.all(batch.map(async (res) => {
