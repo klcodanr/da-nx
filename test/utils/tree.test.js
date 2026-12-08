@@ -787,3 +787,87 @@ describe('crawl', () => {
     expect(files.length).to.equal(2);
   });
 });
+
+describe('crawl with a limit', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = window.fetch;
+  });
+
+  afterEach(() => {
+    window.fetch = originalFetch;
+  });
+
+  const listResponse = (json) => ({
+    ok: true,
+    json: async () => json,
+    headers: { get: () => null },
+  });
+
+  it('Sends the list requests through the limit', async () => {
+    window.fetch = async (url) => {
+      if (url.endsWith('/test/nested')) return listResponse(mockNestedFolder2Response);
+      return listResponse([{ path: '/test/nested', name: 'nested' }, ...mockFilesOnlyResponse]);
+    };
+    const limited = [];
+    const limit = async (task, opts) => {
+      limited.push(opts?.signal instanceof AbortSignal);
+      return task();
+    };
+
+    const { results } = crawl({ path: '/test', callback: null, throttle: 10, limit });
+
+    const files = await results;
+    expect(files.length).to.equal(3);
+    expect(limited).to.deep.equal([true, true]);
+  });
+
+  it('Reports the folders it could not list and crawls the others', async () => {
+    window.fetch = async (url) => {
+      if (url.endsWith('/test/busy')) {
+        return { ok: false, status: 429, headers: { get: () => null } };
+      }
+      return listResponse([{ path: '/test/busy', name: 'busy' }, ...mockFilesOnlyResponse]);
+    };
+
+    const { results, getListErrors } = crawl({ path: '/test', callback: null, throttle: 10 });
+
+    const files = await results;
+    expect(files.length).to.equal(2);
+    expect(getListErrors()).to.deep.equal([{ path: '/test/busy', status: 429 }]);
+  });
+
+  it('Reports a folder whose limited list request throws', async () => {
+    window.fetch = async () => listResponse(mockFilesOnlyResponse);
+    const limit = async () => { throw new TypeError('Failed to fetch'); };
+
+    const { results, getListErrors } = crawl({
+      path: '/test', callback: null, throttle: 10, limit,
+    });
+
+    const files = await results;
+    expect(files.length).to.equal(0);
+    expect(getListErrors()).to.deep.equal([{ path: '/test', status: 0 }]);
+  });
+
+  it('Aborts list requests that wait in the limit when the crawl is cancelled', async () => {
+    window.fetch = async () => listResponse(mockFilesOnlyResponse);
+    let signal;
+    const limit = (task, opts) => new Promise((resolve, reject) => {
+      signal = opts.signal;
+      opts.signal.addEventListener('abort', () => reject(opts.signal.reason));
+    });
+
+    const { results, cancelCrawl, getListErrors } = crawl({
+      path: '/test', callback: null, throttle: 10, limit,
+    });
+    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    cancelCrawl();
+
+    const files = await results;
+    expect(signal.aborted).to.equal(true);
+    expect(files.length).to.equal(0);
+    expect(getListErrors()).to.deep.equal([]);
+  });
+});
