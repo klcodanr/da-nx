@@ -86,6 +86,25 @@ describe('createLimiter', () => {
     expect(Date.now() - start).to.be.below(1000);
   });
 
+  it('removes its abort listener when a wait ends', async () => {
+    const { signal } = new AbortController();
+    const listeners = new Set();
+    const add = signal.addEventListener.bind(signal);
+    const remove = signal.removeEventListener.bind(signal);
+    signal.addEventListener = (type, fn, opts) => {
+      listeners.add(fn);
+      add(type, fn, opts);
+    };
+    signal.removeEventListener = (type, fn, opts) => {
+      listeners.delete(fn);
+      remove(type, fn, opts);
+    };
+    const limit = createLimiter();
+    limit.pause(30);
+    await limit(async () => {}, { signal });
+    expect(listeners.size).to.equal(0);
+  });
+
   it('settles at once when the signal aborts while waiting for a slot', async () => {
     const controller = new AbortController();
     const limit = createLimiter({ rate: 1000, maxInFlight: 1 });

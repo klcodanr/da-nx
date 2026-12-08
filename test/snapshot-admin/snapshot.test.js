@@ -990,6 +990,21 @@ describe('NxSnapshot', () => {
       expect(el._unreadPages).to.equal(undefined);
     });
 
+    it('Keeps the earlier unread pages when a rescan is cancelled', async () => {
+      let start;
+      const started = new Promise((resolve) => { start = resolve; });
+      setupFetchMock(originalFetch, {
+        '/page1.html': () => new Promise(() => { start(); }),
+      });
+      const el = await createElement({ basics: { name: 'test-snapshot', org: 'org', site: 'site' } });
+      el._manifest = { resources: [{ path: '/page1' }], metadata: {} };
+      el._unreadPages = ['/page0'];
+      el.openFindFragments();
+      await started;
+      await el.handleFragmentDialog({ detail: 'cancel' });
+      expect(el._unreadPages).to.deep.equal(['/page0']);
+    });
+
     it('Scans again when asked to try again', async () => {
       const el = await createElement();
       let scans = 0;
