@@ -950,6 +950,7 @@ export async function getStatusAll({
     org, site, env, endpoint, projectId, jobUid: jobUid.value, langs, sendMessage,
   });
   const isActive = (l) => !TERMINAL_STATUSES.includes(l.translation.status)
+    && l.translation.status !== 'cancelling'
     && !l.translation.cancelPending
     && !l.translation.submissionFailed;
   const activeLangs = langs.filter(isActive);
