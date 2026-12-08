@@ -152,6 +152,27 @@ describe('withRetry', () => {
     expect(clock.t).to.equal(30000);
   });
 
+  it('does not report a pause once the signal has aborted', async () => {
+    const clock = fakeClock();
+    const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
+    const controller = new AbortController();
+    controller.abort();
+    limit.pause(30000);
+    const pauses = [];
+    let error;
+    try {
+      await withRetry(async () => new Response('ok'), {
+        limit,
+        signal: controller.signal,
+        onPause: (ms) => pauses.push(ms),
+      });
+    } catch (e) {
+      error = e;
+    }
+    expect(error?.name).to.equal('AbortError');
+    expect(pauses).to.deep.equal([]);
+  });
+
   it('treats a TypeError as a rate limit and waits 60 s before trying again', async () => {
     const clock = fakeClock();
     const limit = createLimiter({ rate: 5, wait: clock.wait, now: clock.now });
